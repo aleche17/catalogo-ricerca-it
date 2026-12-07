@@ -1,0 +1,62 @@
+# Ogni notte prepara il catalogo per la ricerca interna e lo pubblica su GitHub Pages.
+# Se un feed o le ricerche campione non vanno, non pubblica e resta quello di prima.
+# L'indirizzo del sito è nei Secrets del repository (SITO).
+name: Catalogo notturno
+on:
+  schedule:
+    - cron: '17 2 * * *'   # 3:17 d'inverno, 4:17 d'estate (ora italiana)
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: catalogo
+  cancel-in-progress: false
+jobs:
+  catalogo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.pubblica.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Scarica motore, costruttore e feed
+        id: scarica
+        env:
+          S: ${{ secrets.SITO }}
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          T=$(date +%s)
+          if ! curl -fsS -L --compressed --retry 3 --retry-delay 30 -A "$UA" -o motore.js "$S/templates/default/js/ricerca/sep-ricerca.min.js?v=$T"; then
+            echo "Motore non ancora caricato sul sito: oggi niente da fare"; echo "pronto=no" >> "$GITHUB_OUTPUT"; exit 0; fi
+          curl -fsS -L --compressed --retry 3 --retry-delay 30 -A "$UA" -o costruisci.js "$S/templates/default/js/ricerca/sep-costruisci.js?v=$T"
+          curl -fsS -L --compressed --retry 3 --retry-delay 30 -A "$UA" -o feed.txt "$S/export/googleproductfeed.txt?x=$T"
+          ls -la
+          echo "pronto=si" >> "$GITHUB_OUTPUT"
+      - name: Prepara e controlla il catalogo
+        if: steps.scarica.outputs.pronto == 'si'
+        run: |
+          mkdir -p uscita
+          node costruisci.js feed.txt motore.js uscita/sep-indice.js
+          printf '<!doctype html><meta charset="utf-8"><title>Catalogo</title><p>Catalogo aggiornato ogni notte.</p>' > uscita/index.html
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.scarica.outputs.pronto == 'si'
+        with:
+          path: uscita
+      - id: pubblica
+        if: steps.scarica.outputs.pronto == 'si'
+        uses: actions/deploy-pages@v4
+      - name: Copia lo stato
+        if: steps.scarica.outputs.pronto == 'si'
+        run: cp uscita/stato.json stato.json
+      - name: Annota l'aggiornamento (tiene attivo il lavoro notturno)
+        if: steps.scarica.outputs.pronto == 'si'
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: Catalogo aggiornato
+          file_pattern: stato.json
