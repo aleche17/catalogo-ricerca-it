@@ -3,7 +3,9 @@
 // disponibile e nel feed si scrive "preorder" per quelli in arrivo, che la ricerca mostra come "In arrivo".
 // Uso: node disponibilita.js feed.txt disponibilita.json
 // Ogni notte legge le schede mai lette e le PER_NOTTE lette da più tempo (lo stato di un prodotto cambia di rado).
+// Le schede si scaricano con curl (come il feed): se le prime 30 non si leggono si smette subito, senza insistere.
 const fs = require('fs');
+const { execFile } = require('child_process');
 const [feedF, statoF] = process.argv.slice(2);
 const PER_NOTTE = 150, INSIEME = 3, PAUSA = 250, MAX_NUOVE = 2500;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -29,21 +31,32 @@ function leggiStato(html) {
   return arrivo && !ordine ? 'a' : ordine && !arrivo ? 'o' : null;
 }
 const attesa = ms => new Promise(r => setTimeout(r, ms));
-let ok = 0, ko = 0;
+// scarica una pagina con curl; restituisce { codice, testo }
+const scarica = url => new Promise(res => {
+  execFile('curl', ['-sS', '-L', '--compressed', '--max-time', '25', '-A', UA, '-H', 'Accept: text/html',
+    '-w', '\n@@%{http_code}', url], { maxBuffer: 20 * 1024 * 1024 }, (err, out) => {
+    const m = /\n@@(\d{3})$/.exec(out || '');
+    res({ codice: m ? m[1] : (err ? 'errore' : '?'), testo: m ? out.slice(0, m.index) : '' });
+  });
+});
+let ok = 0, ko = 0, provate = 0, fermo = false;
+const codici = {};
 async function lavora(coda) {
-  while (coda.length) {
-    const p = coda.shift();
-    try {
-      const r = await fetch(p.link, { headers: { 'User-Agent': UA, 'Accept': 'text/html' }, redirect: 'follow' });
-      const s = r.ok ? leggiStato(await r.text()) : null;
-      if (s) { stato[p.id] = [s, oggi]; ok++; } else ko++;
-    } catch (e) { ko++; }
+  while (coda.length && !fermo) {
+    const p = coda.shift(); provate++;
+    const r = await scarica(p.link);
+    codici[r.codice] = (codici[r.codice] || 0) + 1;
+    const s = r.codice === '200' ? leggiStato(r.testo) : null;
+    if (s) { stato[p.id] = [s, oggi]; ok++; } else ko++;
+    if (provate >= 30 && ok === 0) fermo = true;
     await attesa(PAUSA);
   }
 }
 (async () => {
   const coda = daLeggere.slice();
   await Promise.all(Array.from({ length: INSIEME }, () => lavora(coda)));
+  console.log('Risposte del sito: ' + Object.entries(codici).map(([k, v]) => k + ' x' + v).join(', '));
+  if (fermo) console.log('Le prime ' + provate + ' schede non si leggono: smesso di provare.');
   console.log(`Schede lette ${ok}, non lette ${ko}`);
   // nel feed: "preorder" per i prodotti in arrivo; gli altri restano come sono
   let inArrivo = 0, suOrd = 0, ignoti = 0;
