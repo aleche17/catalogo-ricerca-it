@@ -1,6 +1,7 @@
 # Ogni notte prepara il catalogo per la ricerca interna e lo pubblica su GitHub Pages.
 # Se un feed o le ricerche campione non vanno, non pubblica e resta quello di prima.
 # L'indirizzo del sito è nei Secrets del repository (SITO).
+# Per i prodotti non disponibili legge dalle schede se sono "In arrivo" o "Su ordinazione" (disponibilita.js).
 name: Catalogo notturno
 on:
   schedule:
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   catalogo:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     environment:
       name: github-pages
       url: ${{ steps.pubblica.outputs.page_url }}
@@ -38,6 +39,10 @@ jobs:
           curl -fsS -L --compressed --retry 3 --retry-delay 30 -A "$UA" -o feed.txt "$S/export/googleproductfeed.txt?x=$T"
           ls -la
           echo "pronto=si" >> "$GITHUB_OUTPUT"
+      - name: Leggi dalle schede i prodotti in arrivo
+        if: steps.scarica.outputs.pronto == 'si'
+        run: |
+          node disponibilita.js feed.txt disponibilita.json || echo "Lettura delle schede non riuscita, si va avanti senza"
       - name: Prepara e controlla il catalogo
         if: steps.scarica.outputs.pronto == 'si'
         run: |
@@ -59,4 +64,4 @@ jobs:
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: Catalogo aggiornato
-          file_pattern: stato.json
+          file_pattern: stato.json disponibilita.json
