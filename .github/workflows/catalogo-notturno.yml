@@ -55,6 +55,13 @@ jobs:
           path: uscita
       - id: pubblica
         if: steps.scarica.outputs.pronto == 'si'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Pubblicazione non riuscita, attendo e riprovo
+        if: steps.scarica.outputs.pronto == 'si' && steps.pubblica.outcome == 'failure'
+        run: sleep 90
+      - id: pubblica2
+        if: steps.scarica.outputs.pronto == 'si' && steps.pubblica.outcome == 'failure'
         uses: actions/deploy-pages@v4
       - name: Copia lo stato
         if: steps.scarica.outputs.pronto == 'si'
