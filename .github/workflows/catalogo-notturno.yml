@@ -37,6 +37,12 @@ jobs:
             echo "Motore non ancora caricato sul sito: oggi niente da fare"; echo "pronto=no" >> "$GITHUB_OUTPUT"; exit 0; fi
           curl -fsS -L --compressed --retry 3 --retry-delay 30 -A "$UA" -o costruisci.js "$S/templates/default/js/ricerca/sep-costruisci.js?v=$T"
           curl -fsS -L --compressed --retry 3 --retry-delay 30 -A "$UA" -o feed.txt "$S/export/googleproductfeed.txt?x=$T"
+          for f in feed.txt feed2.txt; do
+            b=""; if [ -f "$f" ]; then b=$(head -c2 "$f" | od -An -tx1 | tr -d ' \n'); fi
+            if [ "$b" = "fffe" ] || [ "$b" = "feff" ]; then
+              iconv -f UTF-16 -t UTF-8 "$f" > "$f.utf8" && mv "$f.utf8" "$f" && echo "$f convertito da UTF-16 a UTF-8"
+            fi
+          done
           ls -la
           echo "pronto=si" >> "$GITHUB_OUTPUT"
       - name: Leggi dalle schede i prodotti in arrivo
